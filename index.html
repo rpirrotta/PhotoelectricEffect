@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- CUSTOMIZE: Update your project title here -->
+    <title>Photoelectric Effect &amp; High-Res CCD Camera Simulation</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+    <h1>Photoelectric Effect &amp; Digital Camera Simulator</h1>
+</header>
+
+<p></p>
+
+<div class="container">
+
+    <!-- LEFT PANEL: Controls, Wavelength, Resolution & Scene Input -->
+    <div class="panel">
+        <h2>1. Controls &amp; Scene Input</h2>
+
+        <div class="control-group">
+            <label for="wavelength">Illuminating Wavelength (<span id="wl-val">550</span> nm)</label>
+            <input type="range" id="wavelength" min="300" max="1100" value="550" step="5">
+            <div style="font-size: 0.7rem; color: var(--text-muted); display: flex; justify-content: space-between;">
+                <span>UV (300nm)</span>
+                <span>Visible</span>
+                <span>IR (1100nm)</span>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <label for="intensity">Particle Brightness / Flux (<span id="int-val">85</span>%)</label>
+            <input type="range" id="intensity" min="1" max="100" value="85">
+        </div>
+
+        <div class="control-group">
+            <label for="resolution">Sensor Resolution (Pixels)</label>
+            <!-- CUSTOMIZE: Add higher resolutions if desired (e.g., 128) -->
+            <select id="resolution">
+                <option value="blank" selected>Blank Black Screen (Paint Your Own)</option>
+                <option value="16">16 × 16 (256 pixels)</option>
+                <option value="32" selected>32 × 32 (1,024 pixels)</option>
+                <option value="64">64 × 64 (4,096 pixels)</option>
+            </select>
+        </div>
+
+        <div class="control-group">
+            <label for="material">Sensor Target Material</label>
+            <select id="material">
+                <option value="1.11">Silicon (W₀ = 1.11 eV)</option>
+                <option value="2.28">Sodium (W₀ = 2.28 eV)</option>
+                <option value="2.14">Potassium (W₀ = 2.14 eV)</option>
+            </select>
+        </div>
+
+        <div class="control-group">
+            <label for="colorMode">Color &amp; Illusion Mode</label>
+            <select id="colorMode">
+                <option value="bayer-shift">Bayer Filter + Light Color Shift</option>
+                <option value="true-color">Scene Color × Illuminating Beam</option>
+                <option value="mono">Monochrome (Raw Electron Count)</option>
+            </select>
+        </div>
+
+        <hr style="border: none; border-top: 1px solid var(--border-color); margin: 2px 0;">
+
+        <!-- Scene Input with Pre-Embedded Images & Brush -->
+        <div class="control-group">
+            <div class="panel-header-row">
+                <label for="presetSelect" class="section-label" style="margin: 0;">Scene Photo</label>
+                <button class="action-btn" id="clearBtn" type="button">Clear</button>
+            </div>
+
+            <select id="presetSelect">
+                <option value="sunset">Horizon &amp; Sun</option>
+                <option value="smiley">Smiley Face</option>
+                <option value="crosshair">Optical Crosshair</option>
+                <option value="custom">Custom</option>
+            </select>
+
+            <div class="brush-row">
+                <span class="section-label" style="margin: 0;">Brush:</span>
+                <input type="color" id="brushColor" value="#eab308" title="Pick scene paint color">
+                <button class="action-btn active" id="drawToolBtn" type="button">Paint</button>
+                <button class="action-btn" id="eraseToolBtn" type="button">Erase</button>
+            </div>
+
+            <div class="grid-canvas-box">
+                <canvas id="sceneCanvas" class="grid-canvas" width="32" height="32"></canvas>
+            </div>
+
+            <div class="scene-details-card">
+                <div class="scene-meta-row">
+                    <span>Total Sensor Pixels:</span>
+                    <strong id="total-px-count">1,024</strong>
+                </div>
+                <div class="scene-meta-row">
+                    <span>Inspected Pixel:</span>
+                    <strong id="pixel-inspector">Drag or hover over scene</strong>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MIDDLE PANEL: Photoelectric Effect Processing Engine -->
+    <div class="panel">
+        <h2>2. Photoelectric &amp; Color Processing</h2>
+
+        <div class="canvas-wrapper">
+            <canvas id="simCanvas" width="420" height="270"></canvas>
+        </div>
+
+        <div class="math-box">
+            <div>Photon Energy (E = hc/λ): <strong id="math-e">--</strong> eV</div>
+            <div>Work Function (W₀): <strong id="math-w0">1.11</strong> eV</div>
+            <div>Max Kinetic Energy (Kₘₐₓ): <strong id="math-kmax">--</strong></div>
+            <div>How Color Appears: <strong id="color-explanation">--</strong></div>
+            <div style="margin-top: 2px;">
+                Quantum Status: <span id="emission-status" class="status-badge badge-active">Active</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- RIGHT PANEL: Resulting Photo Output -->
+    <div class="panel">
+        <h2>3. Resulting Photo</h2>
+        <div style="font-size: 0.84rem; color: var(--text-muted);">
+            Reconstructed image after threshold check, Bayer filtering, and ADC conversion.
+        </div>
+
+        <div class="grid-canvas-box" style="margin-top: 6px;">
+            <canvas id="resultCanvas" class="grid-canvas" width="32" height="32"></canvas>
+        </div>
+
+        <div class="math-box" style="margin-top: auto;">
+            <div>Active Pixels: <strong id="active-px-count">0</strong></div>
+            <div>Avg Digital Level (0–255): <span id="avg-charge">0.0</span></div>
+        </div>
+    </div>
+
+</div>
+
+<script>
+    // =====================================================================
+    // CUSTOMIZE: Physics Constants & Scene Generator
+    // =====================================================================
+    const HC_EV_NM = 1240;
+    let gridSize = 32; // N x N pixels (16, 32, or 64)
+
+    // Each entry in sceneBuffer is an { r, g, b } object (0..255), or null for dark/unlit
+    let sceneBuffer = Array(gridSize * gridSize).fill(null);
+    let isPainting = false;
+    let currentTool = 'draw'; // 'draw' | 'erase'
+
+    // DOM References
+    const wlSlider = document.getElementById('wavelength');
+    const wlValSpan = document.getElementById('wl-val');
+    const intensitySlider = document.getElementById('intensity');
+    const intValSpan = document.getElementById('int-val');
+    const resolutionSelect = document.getElementById('resolution');
+    const materialSelect = document.getElementById('material');
+    const colorModeSelect = document.getElementById('colorMode');
+    const presetSelect = document.getElementById('presetSelect');
+    const brushColorInput = document.getElementById('brushColor');
+    const drawToolBtn = document.getElementById('drawToolBtn');
+    const eraseToolBtn = document.getElementById('eraseToolBtn');
+
+    const sceneCanvas = document.getElementById('sceneCanvas');
+    const sceneCtx = sceneCanvas.getContext('2d');
+    const resultCanvas = document.getElementById('resultCanvas');
+    const resultCtx = resultCanvas.getContext('2d');
+
+    const mathE = document.getElementById('math-e');
+    const mathW0 = document.getElementById('math-w0');
+    const mathKmax = document.getElementById('math-kmax');
+    const colorExplanation = document.getElementById('color-explanation');
+    const emissionStatus = document.getElementById('emission-status');
+    const totalPxCountSpan = document.getElementById('total-px-count');
+    const activePxCountSpan = document.getElementById('active-px-count');
+    const avgChargeSpan = document.getElementById('avg-charge');
+    const pixelInspectorSpan = document.getElementById('pixel-inspector');
+
+    function hexToRgb(hex) {
+        const clean = hex.replace('#', '');
+        const num = parseInt(clean, 16);
+        return {
+            r: (num >> 16) & 255,
+            g: (num >> 8) & 255,
+            b: num & 255
+        };
+    }
+
+    function rgbToCss(rgb, alpha = 1) {
+        if (!rgb) return '#020617';
+        return `rgba(${Math.round(rgb.r)}, ${Math.round(rgb.g)}, ${Math.round(rgb.b)}, ${alpha})`;
+    }
+
+    // =====================================================================
+    // CUSTOMIZE: Pre-Embedded High-Res Scene Generators (works at any N x N)
+    // =====================================================================
+    function buildPresetScene(presetName, n) {
+        const buf = Array(n * n).fill(null);
+        const setPx = (x, y, rgb) => {
+            if (x >= 0 && x < n && y >= 0 && y < n) {
+                buf[y * n + x] = rgb;
+            }
+
+        }; if (presetName === 'sunset') {
+            const horizon = Math.floor(n * 0.62);
+            const cx = Math.floor(n * 0.5);
+            const cy = Math.floor(n * 0.52);
+            const radius = Math.max(3, Math.floor(n * 0.2));
+            for (let y = 0; y < n; y++) {
+                for (let x = 0; x < n; x++) {
+                    if (y >= horizon) {
+                        setPx(x, y, { r: 30, g: 64, b: 175 }); // Water
+                    } else {
+                        const dx = x - cx;
+                        const dy = y - cy;
+                        if (dx * dx + dy * dy <= radius * radius) {
+                            setPx(x, y, { r: 251, g: 146, b: 60 }); // Sun
+                        } else {
+                            setPx(x, y, { r: 56, g: 189, b: 248 }); // Sky
+                        }
+                    }
+                }
+            }
+        } else if (presetName === 'smiley') {
+            const c = (n - 1) / 2;
+            const rOuter = n * 0.42;
+            const rInner = n * 0.35;
+            for (let y = 0; y < n; y++) {
+                for (let x = 0; x < n; x++) {
+                    const d = Math.hypot(x - c, y - c);
+                    if (d <= rOuter && d >= rInner) {
+                        setPx(x, y, { r: 250, g: 204, b: 21 });
+                    }
+                }
+            }
+            const eyeY = Math.floor(n * 0.36);
+            const eyeOffset = Math.max(2, Math.floor(n * 0.14));
+            const eyeR = Math.max(1, Math.floor(n * 0.06));
+            for (let dy = -eyeR; dy <= eyeR; dy++) {
+                for (let dx = -eyeR; dx <= eyeR; dx++) {
+                    if (dx * dx + dy * dy <= eyeR * eyeR) {
+                        setPx(Math.round(c - eyeOffset + dx), eyeY + dy, { r: 250, g: 204, b: 21 });
+                        setPx(Math.round(c + eyeOffset + dx), eyeY + dy, { r: 250, g: 204, b: 21 });
+                    }
+                }
+            }
+            for (let x = Math.floor(n * 0.28); x <= Math.ceil(n * 0.72); x++) {
+                const norm = (x - c) / (n * 0.22);
+                const y = Math.round(n * 0.54 + norm * norm * (n * 0.14));
+                setPx(x, y, { r: 250, g: 204, b: 21 });
+            }
+        } else if (presetName === 'crosshair') {
+            const mid1 = Math.floor(n / 2) - 1;
+            const mid2 = Math.floor(n / 2);
+            for (let i = 0; i < n; i++) {
+                setPx(i, mid1, { r: 248, g: 113, b: 113 });
+                setPx(i, mid2, { r: 248, g: 113, b: 113 });
+                setPx(mid1, i, { r: 74, g: 222, b: 128 });
+                setPx(mid2, i, { r: 74, g: 222, b: 128 });
+            }
+        }
+
+        return buf;
+    }
+
+    function setResolution(newSize) {
+        gridSize = newSize;
+        sceneCanvas.width = gridSize;
+        sceneCanvas.height = gridSize;
+        resultCanvas.width = gridSize;
+        resultCanvas.height = gridSize;
+        totalPxCountSpan.textContent = (gridSize * gridSize).toLocaleString();
+
+        sceneBuffer = (presetSelect.value === 'blank' || presetSelect.value === 'custom')
+            ? Array(gridSize * gridSize).fill(null)
+            : buildPresetScene(presetSelect.value, gridSize);
+        renderSceneCanvas();
+        updateCameraSensor();
+    }
+
+    function renderSceneCanvas() {
+        const imgData = sceneCtx.createImageData(gridSize, gridSize);
+        const data = imgData.data;
+        for (let i = 0; i < gridSize * gridSize; i++) {
+            const px = sceneBuffer[i];
+            const idx = i * 4;
+            if (px) {
+                data[idx] = px.r;
+                data[idx + 1] = px.g;
+                data[idx + 2] = px.b;
+                data[idx + 3] = 255;
+            } else {
+                data[idx] = 15;
+                data[idx + 1] = 23;
+                data[idx + 2] = 42;
+                data[idx + 3] = 255;
+            }
+        }
+        sceneCtx.putImageData(imgData, 0, 0);
+    }
+
+    function getCanvasCoords(e) {
+        const rect = sceneCanvas.getBoundingClientRect();
+        const x = Math.floor(((e.clientX - rect.left) / rect.width) * gridSize);
+        const y = Math.floor(((e.clientY - rect.top) / rect.height) * gridSize);
+        return {
+            x: Math.max(0, Math.min(gridSize - 1, x)),
+            y: Math.max(0, Math.min(gridSize - 1, y))
+        };
+    }
+
+    function applyToolAt(x, y) {
+        const idx = y * gridSize + x;
+        if (currentTool === 'erase') {
+            sceneBuffer[idx] = null;
+        } else {
+            sceneBuffer[idx] = hexToRgb(brushColorInput.value);
+        }
+        presetSelect.value = 'custom';
+        renderSceneCanvas();
+        updateCameraSensor();
+    }
+
+    sceneCanvas.addEventListener('mousedown', (e) => {
+        isPainting = true;
+        const { x, y } = getCanvasCoords(e);
+        applyToolAt(x, y);
+    });
+
+    window.addEventListener('mouseup', () => {
+        isPainting = false;
+    });
+
+    sceneCanvas.addEventListener('mousemove', (e) => {
+        const { x, y } = getCanvasCoords(e);
+        const px = sceneBuffer[y * gridSize + x];
+        pixelInspectorSpan.textContent = px
+            ? `(${x + 1},${y + 1}) · RGB(${px.r},${px.g},${px.b})`
+            : `(${x + 1},${y + 1}) · Dark`;
+        if (isPainting) {
+            applyToolAt(x, y);
+        }
+    });
+
+    drawToolBtn.addEventListener('click', () => {
+        currentTool = 'draw';
+        drawToolBtn.classList.add('active');
+        eraseToolBtn.classList.remove('active');
+    });
+
+    eraseToolBtn.addEventListener('click', () => {
+        currentTool = 'erase';
+        eraseToolBtn.classList.add('active');
+        drawToolBtn.classList.remove('active');
+    });
+
+    presetSelect.addEventListener('change', (e) => {
+        if (e.target.value !== 'custom') {
+            sceneBuffer = buildPresetScene(e.target.value, gridSize);
+            renderSceneCanvas();
+            updateCameraSensor();
+        }
+    });
+
+    document.getElementById('clearBtn').addEventListener('click', () => {
+        sceneBuffer = Array(gridSize * gridSize).fill(null);
+        presetSelect.value = 'custom';
+        renderSceneCanvas();
+        updateCameraSensor();
+    });
+
+    // =====================================================================
+    // Wavelength & Physics Helpers
+    // =====================================================================
+    function getWavelengthRgb(lambda) {
+        if (lambda < 380) return { r: 192, g: 132, b: 252, name: 'UV/Violet' };
+        if (lambda < 450) return { r: 96,  g: 165, b: 250, name: 'Blue' };
+        if (lambda < 500) return { r: 34,  g: 211, b: 238, name: 'Cyan' };
+        if (lambda < 570) return { r: 74,  g: 222, b: 128, name: 'Green' };
+        if (lambda < 590) return { r: 250, g: 204, b: 21,  name: 'Yellow' };
+        if (lambda < 620) return { r: 251, g: 146, b: 60,  name: 'Orange' };
+        if (lambda < 750) return { r: 248, g: 113, b: 113, name: 'Red' };
+        return { r: 148, g: 163, b: 184, name: 'Near-IR' };
+    }
+
+    function getBayerFilter(x, y) {
+        if (y % 2 === 0) return x % 2 === 0 ? 'R' : 'G';
+        return x % 2 === 0 ? 'G' : 'B';
+    }
+
+    function getPhysicsData() {
+        const lambda = parseFloat(wlSlider.value);
+        const w0 = parseFloat(materialSelect.value);
+        const ePhoton = HC_EV_NM / lambda;
+        const kMax = ePhoton - w0;
+        return {
+            lambda,
+            w0,
+            ePhoton,
+            kMax,
+            isEmitting: kMax >= 0,
+            beam: getWavelengthRgb(lambda)
+        };
+    }
+
+    function updatePhysicsDashboard() {
+        const physics = getPhysicsData();
+        wlValSpan.textContent = physics.lambda;
+        intValSpan.textContent = intensitySlider.value;
+        mathW0.textContent = physics.w0.toFixed(2);
+        mathE.textContent = physics.ePhoton.toFixed(2);
+
+        if (physics.isEmitting) {
+            mathKmax.textContent = physics.kMax.toFixed(2) + ' eV';
+            emissionStatus.textContent = 'Electrons Emitted';
+            emissionStatus.className = 'status-badge badge-active';
+        } else {
+            mathKmax.textContent = '0.00 eV (Below Threshold)';
+            emissionStatus.textContent = 'No Emission';
+            emissionStatus.className = 'status-badge badge-inactive';
+        }
+
+        if (!physics.isEmitting) {
+            colorExplanation.textContent = 'E < W₀: no electrons freed → black image';
+        } else if (colorModeSelect.value === 'bayer-shift') {
+            colorExplanation.textContent = `${physics.beam.name} light (${physics.lambda}nm) filtered by R/G/B wells & shifted`;
+        } else if (colorModeSelect.value === 'true-color') {
+            colorExplanation.textContent = `Scene RGB multiplied by ${physics.beam.name} beam`;
+        } else {
+            colorExplanation.textContent = 'Monochrome electron count (0–255)';
+        }
+
+        updateCameraSensor();
+    }
+
+    // =====================================================================
+    // CUSTOMIZE: Sensor Charge, Bayer Filtering & Color Appearance Logic
+    // =====================================================================
+    function updateCameraSensor() {
+        const physics = getPhysicsData();
+        const intensity = parseInt(intensitySlider.value, 10) / 100;
+        const mode = colorModeSelect.value;
+        const imgData = resultCtx.createImageData(gridSize, gridSize);
+        const out = imgData.data;
+
+        let totalSignal = 0;
+        let activeCount = 0;
+
+        for (let y = 0; y < gridSize; y++) {
+            for (let x = 0; x < gridSize; x++) {
+                const idx = y * gridSize + x;
+                const outIdx = idx * 4;
+                const scenePx = sceneBuffer[idx];
+
+                let r = 2, g = 6, b = 23;
+
+                if (physics.isEmitting && scenePx) {
+                    const srcLum = (0.299 * scenePx.r + 0.587 * scenePx.g + 0.114 * scenePx.b) / 255;
+                    const electrons = Math.min(255, Math.floor(255 * intensity * Math.max(0.25, srcLum)));
+
+                    if (mode === 'mono') {
+                        r = g = b = electrons;
+                    } else if (mode === 'true-color') {
+                        // Illuminating a scene with a specific wavelength tints/shifts how colors appear
+                        r = Math.min(255, Math.round((scenePx.r / 255) * physics.beam.r * intensity * 1.15));
+                        g = Math.min(255, Math.round((scenePx.g / 255) * physics.beam.g * intensity * 1.15));
+                        b = Math.min(255, Math.round((scenePx.b / 255) * physics.beam.b * intensity * 1.15));
+                    } else {
+                        // 'bayer-shift': Bayer filter response + color shift / illusion
+                        const filter = getBayerFilter(x, y);
+                        const normSrcR = scenePx.r / 255;
+                        const normSrcG = scenePx.g / 255;
+                        const normSrcB = scenePx.b / 255;
+
+                        // Filter transmission based on wavelength
+                        const rGain = (physics.lambda >= 580 ? 1.0 : 0.25) * (0.35 + 0.65 * normSrcR);
+                        const gGain = (physics.lambda >= 490 && physics.lambda <= 600 ? 1.0 : 0.25) * (0.35 + 0.65 * normSrcG);
+                        const bGain = (physics.lambda <= 500 ? 1.0 : 0.25) * (0.35 + 0.65 * normSrcB);
+
+                        // Reconstructed pixel shifts toward the illuminating beam & active Bayer channel
+                        const boost = filter === 'R' ? rGain : filter === 'G' ? gGain : bGain;
+                        r = Math.min(255, Math.round(electrons * (0.45 * normSrcR + 0.55 * (physics.beam.r / 255)) * (0.6 + 0.6 * boost)));
+                        g = Math.min(255, Math.round(electrons * (0.45 * normSrcG + 0.55 * (physics.beam.g / 255)) * (0.6 + 0.6 * boost)));
+                        b = Math.min(255, Math.round(electrons * (0.45 * normSrcB + 0.55 * (physics.beam.b / 255)) * (0.6 + 0.6 * boost)));
+                    }
+
+                    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                    totalSignal += lum;
+                    activeCount++;
+                }
+
+                out[outIdx] = r;
+                out[outIdx + 1] = g;
+                out[outIdx + 2] = b;
+                out[outIdx + 3] = 255;
+            }
+        }
+
+        resultCtx.putImageData(imgData, 0, 0);
+        activePxCountSpan.textContent = activeCount.toLocaleString();
+        avgChargeSpan.textContent = activeCount > 0 ? (totalSignal / activeCount).toFixed(1) : '0.0';
+    }
+
+    wlSlider.addEventListener('input', updatePhysicsDashboard);
+    intensitySlider.addEventListener('input', updatePhysicsDashboard);
+    materialSelect.addEventListener('change', updatePhysicsDashboard);
+    colorModeSelect.addEventListener('change', updatePhysicsDashboard);
+    resolutionSelect.addEventListener('change', (e) => setResolution(parseInt(e.target.value, 10)));
+
+    // =====================================================================
+    // Middle Panel: Microscopic Photon → Well → Readout Animation
+    // =====================================================================
+    const canvas = document.getElementById('simCanvas');
+    const ctx = canvas.getContext('2d');
+    const photons = [];
+
+    for (let i = 0; i < 24; i++) {
+        photons.push({
+            x: Math.random() * canvas.width,
+            y: Math.random() * 80,
+            speed: 2.2 + Math.random() * 1.8
+        });
+    }
+
+    function animate() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const physics = getPhysicsData();
+        const photonColor = rgbToCss(physics.beam);
+        const activeCount = Math.max(4, Math.round((parseInt(intensitySlider.value, 10) / 100) * photons.length));
+
+        // Layer 1: Bayer Filter Strip
+        ctx.fillStyle = '#111827';
+        ctx.fillRect(0, 88, canvas.width, 16);
+        const filterColors = ['#ef4444', '#22c55e', '#3b82f6'];
+        for (let x = 0, k = 0; x < canvas.width; x += 24, k++) {
+            ctx.fillStyle = filterColors[k % 3];
+            ctx.fillRect(x + 2, 90, 20, 12);
+        }
+
+        // Layer 2: Silicon Lattice
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 104, canvas.width, 62);
+        ctx.fillStyle = '#38bdf8';
+        ctx.font = '10px system-ui, sans-serif';
+        ctx.fillText('Silicon Lattice (Photoelectric Absorption)', 10, 118);
+
+        // Layer 3: CCD Potential Wells
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(0, 166, canvas.width, canvas.height - 166);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillText('CCD Potential Wells → Charge Packet → ADC', 10, 180);
+
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 1.5;
+        for (let x = 12; x < canvas.width - 20; x += 45) {
+            ctx.strokeRect(x, 196, 35, 50);
+        }
+
+        for (let i = 0; i < activeCount; i++) {
+            const p = photons[i];
+            p.y += p.speed;
+            if (p.y > 192) {
+                p.y = 0;
+                p.x = Math.random() * canvas.width;
+            }
+
+            ctx.fillStyle = physics.isEmitting ? photonColor : '#ef4444';
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+            ctx.fill();
+
+            if (physics.isEmitting && p.y > 104 && p.y < 138) {
+                ctx.fillStyle = '#38bdf8';
+                ctx.beginPath();
+                ctx.arc((p.x % (canvas.width - 55)) + 29, 222, 3.5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        ctx.fillStyle = physics.isEmitting ? '#4ade80' : '#f87171';
+        ctx.font = 'bold 11px system-ui, sans-serif';
+        ctx.fillText(
+            physics.isEmitting
+                ? `● E ≥ W₀ (${physics.ePhoton.toFixed(2)} eV): Electrons Collected`
+                : `● E < W₀ (${physics.ePhoton.toFixed(2)} eV): No Electrons Freed`,
+            12,
+            canvas.height - 10
+        );
+
+        requestAnimationFrame(animate);
+    }
+
+    setResolution(32);
+    updatePhysicsDashboard();
+    animate();
+</script>
+</body>
+</html>
